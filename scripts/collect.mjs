@@ -37,12 +37,28 @@ const addDays = (iso, n) => {
   return d.toISOString().slice(0, 10)
 }
 
-async function getJson(url) {
-  const res = await fetch(url)
-  if (!res.ok) throw new Error(`${res.status} ${url}`)
-  const json = await res.json()
-  if (json.error) throw new Error(`${json.reason} ${url}`)
-  return json
+// Retries network errors, rate limits and server errors with backoff. Before
+// this, a brief Open-Meteo outage made every city's snapshot fail and that
+// day's forecasts were lost for good (5 runs, Nov-Dec 2026). Client errors
+// (bad request, bad key) fail immediately.
+async function getJson(url, attempts = 4) {
+  for (let i = 1; ; i++) {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(30000) })
+      if (!res.ok) {
+        const retryable = res.status === 429 || res.status >= 500
+        const err = new Error(`${res.status} ${url}`)
+        err.retryable = retryable
+        throw err
+      }
+      const json = await res.json()
+      if (json.error) throw Object.assign(new Error(`${json.reason} ${url}`), { retryable: false })
+      return json
+    } catch (e) {
+      if (e.retryable === false || i >= attempts) throw e
+      await new Promise((r) => setTimeout(r, 5000 * 3 ** (i - 1))) // 5s, 15s, 45s
+    }
+  }
 }
 
 // ---- extra sources: NWS is keyless; OpenWeather/PirateWeather join the

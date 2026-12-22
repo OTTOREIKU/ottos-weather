@@ -3,6 +3,9 @@ name: Collect model accuracy data
 on:
   schedule:
     - cron: '17 6 * * *'
+    # backup pass: fills in only what the morning run missed (outage or a run
+    # GitHub skipped); existing snapshots are never overwritten
+    - cron: '17 15 * * *'
   workflow_dispatch:
 
 permissions:
